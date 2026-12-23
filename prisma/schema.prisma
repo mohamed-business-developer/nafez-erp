@@ -1,0 +1,507 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id               String   @id @default(cuid())
+  email            String   @unique
+  passwordHash     String
+  name             String
+  nameAr           String
+  title            String
+  titleAr          String
+  role             String   @default("TEAM_MEMBER") // FOUNDER | FINANCE_OPS | STUDIO_LEAD | TEAM_MEMBER | VENTURE_FOUNDER
+  arm              String   @default("SHARED") // CORE | STUDIO | SHARED
+  employmentType   String   @default("FULL_TIME") // FULL_TIME | PART_TIME | CONTRACTOR | EIR
+  monthlyCost      Float    @default(0)
+  leaveBalanceDays Int      @default(21)
+  active           Boolean  @default(true)
+  onboarded        Boolean  @default(true)
+  ventureId        String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  ledVentures             Venture[]              @relation("VentureLead")
+  allocations             Allocation[]
+  submittedExpenses       ExpenseRequest[]       @relation("ExpenseSubmitter")
+  approvedExpenses        ExpenseRequest[]       @relation("ExpenseApprover")
+  ownedSubscriptions      Subscription[]
+  leaveRequests           LeaveRequest[]         @relation("LeaveRequester")
+  reviewedLeaves          LeaveRequest[]         @relation("LeaveReviewer")
+  onboardingTasks         OnboardingTask[]
+  uploadedDocuments       DocumentItem[]
+  serviceRequests         SharedServiceRequest[] @relation("ServiceRequester")
+  assignedServiceRequests SharedServiceRequest[] @relation("ServiceAssignee")
+  milestones              VentureMilestone[]
+  payrollItems            PayrollItem[]
+  approvedPayrolls        PayrollRun[]           @relation("PayrollApprover")
+  notifications           Notification[]
+  auditLogs               AuditLog[]
+  assignments             EmploymentAssignment[]
+  payrollRecharges        PayrollCostRecharge[]
+  authoredTheses          IdeationThesis[]
+  gateReviews             StageGateReview[]
+  kpiUpdates              VentureKpiUpdate[]
+}
+
+model LegalEntity {
+  id                 String   @id @default(cuid())
+  code               String   @unique
+  name               String
+  nameAr             String
+  entityType         String   @default("HQ_OPERATING") // HQ_OPERATING | VENTURE_SPV
+  jurisdiction       String   @default("EGYPT") // EGYPT | ADGM | DIFC | DELAWARE | OTHER
+  taxRegNo           String?
+  functionalCurrency String   @default("EGP")
+  reportingCurrency  String   @default("USD")
+  active             Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  costCenters       CostCenter[]
+  operatingVentures Venture[]              @relation("OperatingEntity")
+  spvVentures       Venture[]              @relation("SpvEntity")
+  assignments       EmploymentAssignment[]
+  payrollRuns       PayrollRun[]
+  invoices          RevenueInvoice[]
+  treasuryAccounts  TreasuryAccount[]
+}
+
+model TreasuryAccount {
+  id            String   @id @default(cuid())
+  name          String
+  nameAr        String
+  accountType   String   @default("BANK_EGP") // BANK_EGP | BANK_USD | SAFE_CASH
+  currency      String   @default("EGP") // USD | EGP | SAR | AED | EUR
+  balance       Float    @default(0)
+  institution   String?
+  legalEntityId String?
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  legalEntity LegalEntity? @relation(fields: [legalEntityId], references: [id])
+}
+
+model FeatureFlag {
+  key           String   @id // INTERCOMPANY_INVOICING | ETA_LIVE_SUBMIT
+  enabled       Boolean  @default(false)
+  label         String
+  labelAr       String
+  description   String
+  descriptionAr String
+  updatedAt     DateTime @updatedAt
+}
+
+model EmploymentAssignment {
+  id               String    @id @default(cuid())
+  userId           String
+  legalEntityId    String
+  effectiveFrom    DateTime  @default(now())
+  effectiveTo      DateTime?
+  monthlyCostUsd   Float
+  monthlyCostEgp   Float
+  transferReason   String    @default("INITIAL_HIRE") // INITIAL_HIRE | SPIN_OUT_TRANSFER
+  spinOutVentureId String?
+  notes            String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  legalEntity LegalEntity @relation(fields: [legalEntityId], references: [id])
+}
+
+model ExchangeRate {
+  id        String   @id @default(cuid())
+  currency  String   @unique // USD | EGP | SAR | AED | EUR
+  rateToUsd Float
+  updatedAt DateTime @updatedAt
+}
+
+model CostCenter {
+  id            String   @id @default(cuid())
+  code          String   @unique
+  name          String
+  nameAr        String
+  type          String   // HQ | STUDIO | VENTURE
+  monthlyBudget Float    @default(0)
+  entityId      String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  entity           LegalEntity?          @relation(fields: [entityId], references: [id])
+  venture          Venture?
+  expenses         ExpenseRequest[]
+  payrollRecharges PayrollCostRecharge[]
+}
+
+model IdeationThesis {
+  id                String   @id @default(cuid())
+  title             String
+  titleAr           String
+  sector            String
+  problemStatement  String
+  targetSegment     String
+  unfairAdvantage   String?
+  validationScore   Int      @default(50)
+  status            String   @default("DRAFT") // DRAFT | TESTING | PROMOTED | KILLED
+  killReason        String?
+  authorId          String
+  promotedVentureId String?  @unique
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  author          User     @relation(fields: [authorId], references: [id])
+  promotedVenture Venture? @relation(fields: [promotedVentureId], references: [id])
+}
+
+model Venture {
+  id                   String    @id @default(cuid())
+  name                 String
+  nameAr               String
+  slug                 String    @unique
+  sector               String
+  stage                String    @default("IDEA") // IDEA | VALIDATION | MVP_BUILD | SPIN_OUT | GRADUATED | ARCHIVED
+  healthStatus         String    @default("GREEN") // GREEN | YELLOW | RED
+  stageGateScore       Int       @default(65)
+  thesis               String
+  allocatedBudget      Float     @default(0)
+  buildBudgetCapUsd    Float     @default(0)
+  studioEquityPct      Float     @default(25)
+  sweatEquityValue     Float     @default(0)
+  billingModel         String    @default("EQUITY_ONLY") // Phase 1 locked: EQUITY_ONLY (20-40%)
+  operatingEntityId    String?
+  spvEntityId          String?
+  spinOutEffectiveDate DateTime?
+  killOrGoNotes        String?
+  targetLaunch         String?
+  leadId               String?
+  costCenterId         String    @unique
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  lead             User?                  @relation("VentureLead", fields: [leadId], references: [id])
+  costCenter       CostCenter             @relation(fields: [costCenterId], references: [id])
+  operatingEntity  LegalEntity?           @relation("OperatingEntity", fields: [operatingEntityId], references: [id])
+  spvEntity        LegalEntity?           @relation("SpvEntity", fields: [spvEntityId], references: [id])
+  sourceThesis     IdeationThesis?
+  allocations      Allocation[]
+  serviceRequests  SharedServiceRequest[]
+  milestones       VentureMilestone[]
+  capTableEntries  CapTableEntry[]
+  invoices         RevenueInvoice[]
+  payrollRecharges PayrollCostRecharge[]
+  gateReviews      StageGateReview[]
+  kpiUpdates       VentureKpiUpdate[]
+}
+
+model StageGateReview {
+  id                    String   @id @default(cuid())
+  ventureId             String
+  fromStage             String
+  toStage               String
+  decision              String   // GO | ITERATE | KILL
+  customerEvidenceScore Int      @default(70)
+  eirReady              Boolean  @default(false)
+  notes                 String
+  reviewerId            String
+  createdAt             DateTime @default(now())
+
+  venture  Venture @relation(fields: [ventureId], references: [id], onDelete: Cascade)
+  reviewer User    @relation(fields: [reviewerId], references: [id])
+}
+
+model VentureKpiUpdate {
+  id             String   @id @default(cuid())
+  ventureId      String
+  periodLabel    String
+  mrrUsd         Float    @default(0)
+  monthlyBurnUsd Float    @default(0)
+  runwayMonths   Float    @default(12)
+  activeUsers    Int      @default(0)
+  healthStatus   String   @default("GREEN") // GREEN | YELLOW | RED
+  notes          String?
+  reporterId     String
+  createdAt      DateTime @default(now())
+
+  venture  Venture @relation(fields: [ventureId], references: [id], onDelete: Cascade)
+  reporter User    @relation(fields: [reporterId], references: [id])
+}
+
+model VentureMilestone {
+  id           String    @id @default(cuid())
+  ventureId    String
+  title        String
+  titleAr      String
+  metricTarget String
+  status       String    @default("NOT_STARTED") // NOT_STARTED | IN_PROGRESS | AT_RISK | COMPLETED
+  progressPct  Int       @default(0)
+  dueDate      DateTime?
+  ownerId      String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  venture Venture @relation(fields: [ventureId], references: [id], onDelete: Cascade)
+  owner   User?   @relation(fields: [ownerId], references: [id])
+}
+
+model CapTableEntry {
+  id           String   @id @default(cuid())
+  ventureId    String
+  holderName   String
+  holderType   String   // FOUNDER | NAFEZ_STUDIO | ANGEL | ESOP
+  shares       Int      @default(0)
+  ownershipPct Float
+  roundLabel   String   @default("Incorporation")
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  venture Venture @relation(fields: [ventureId], references: [id], onDelete: Cascade)
+}
+
+model Allocation {
+  id            String   @id @default(cuid())
+  userId        String
+  ventureId     String
+  periodLabel   String   @default("2026-12")
+  percentage    Int
+  roleOnVenture String
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  venture Venture @relation(fields: [ventureId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, ventureId, periodLabel])
+}
+
+model SharedServiceRequest {
+  id             String    @id @default(cuid())
+  ventureId      String
+  requesterId    String
+  assigneeId     String?
+  category       String    // LEGAL | BRANDING | TECH | FINANCE | GROWTH
+  title          String
+  description    String?
+  priority       String    @default("MEDIUM") // LOW | MEDIUM | HIGH
+  status         String    @default("OPEN") // OPEN | IN_PROGRESS | DONE
+  estimatedHours Float     @default(4)
+  slaDueDate     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  venture   Venture @relation(fields: [ventureId], references: [id], onDelete: Cascade)
+  requester User    @relation("ServiceRequester", fields: [requesterId], references: [id])
+  assignee  User?   @relation("ServiceAssignee", fields: [assigneeId], references: [id])
+}
+
+model ExpenseRequest {
+  id              String    @id @default(cuid())
+  title           String
+  description     String?
+  amount          Float
+  currency        String    @default("USD")
+  amountEgp       Float?
+  category        String    // SOFTWARE | INFRA | MARKETING | LEGAL | PAYROLL | TRAVEL | OFFICE | OTHER
+  status          String    @default("PENDING") // PENDING | APPROVED | REJECTED | PAID
+  receiptRef      String?
+  attachmentUrl   String?
+  rejectionReason String?
+  submitterId     String
+  costCenterId    String
+  approvedById    String?
+  approvedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  submitter  User       @relation("ExpenseSubmitter", fields: [submitterId], references: [id])
+  costCenter CostCenter @relation(fields: [costCenterId], references: [id])
+  approvedBy User?      @relation("ExpenseApprover", fields: [approvedById], references: [id])
+}
+
+model PayrollRun {
+  id                 String    @id @default(cuid())
+  periodLabel        String    @unique
+  entityId           String?
+  status             String    @default("DRAFT") // DRAFT | APPROVED | PAID
+  fxUsdToEgp         Float     @default(50)
+  totalBaseUsd       Float     @default(0)
+  totalBonusUsd      Float     @default(0)
+  totalDeductionsUsd Float     @default(0)
+  totalNetUsd        Float     @default(0)
+  totalNetEgp        Float     @default(0)
+  notes              String?
+  approvedById       String?
+  paidAt             DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  entity     LegalEntity?          @relation(fields: [entityId], references: [id])
+  approvedBy User?                 @relation("PayrollApprover", fields: [approvedById], references: [id])
+  items      PayrollItem[]
+  recharges  PayrollCostRecharge[]
+}
+
+model PayrollItem {
+  id           String   @id @default(cuid())
+  payrollRunId String
+  userId       String
+  arm          String
+  baseSalary   Float
+  bonus        Float    @default(0)
+  deductions   Float    @default(0)
+  netPay       Float
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  payrollRun PayrollRun            @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  user       User                  @relation(fields: [userId], references: [id])
+  recharges  PayrollCostRecharge[]
+
+  @@unique([payrollRunId, userId])
+}
+
+model PayrollCostRecharge {
+  id            String   @id @default(cuid())
+  payrollRunId  String
+  payrollItemId String
+  ventureId     String
+  costCenterId  String
+  userId        String
+  periodLabel   String
+  allocationPct Int
+  rechargedUsd  Float
+  rechargedEgp  Float
+  createdAt     DateTime @default(now())
+
+  payrollRun  PayrollRun  @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  payrollItem PayrollItem @relation(fields: [payrollItemId], references: [id], onDelete: Cascade)
+  venture     Venture     @relation(fields: [ventureId], references: [id], onDelete: Cascade)
+  costCenter  CostCenter  @relation(fields: [costCenterId], references: [id])
+  user        User        @relation(fields: [userId], references: [id])
+}
+
+model RevenueInvoice {
+  id            String    @id @default(cuid())
+  invoiceNumber String    @unique
+  entityId      String?
+  clientName    String
+  title         String
+  arm           String    @default("STUDIO") // CORE | STUDIO
+  ventureId     String?
+  amount        Float
+  taxPct        Float     @default(0)
+  taxType       String    @default("EG_VAT_14") // EG_VAT_14 | EG_VAT_0 | EG_EXEMPT
+  totalAmount   Float
+  currency      String    @default("USD")
+  etaStatus     String    @default("SKIPPED_EXTERNAL_CPA") // SKIPPED_EXTERNAL_CPA | PENDING_ETA | VALID | INVALID
+  status        String    @default("SENT") // DRAFT | SENT | PAID | OVERDUE
+  issueDate     DateTime  @default(now())
+  dueDate       DateTime
+  paidAt        DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  entity  LegalEntity? @relation(fields: [entityId], references: [id])
+  venture Venture?     @relation(fields: [ventureId], references: [id])
+}
+
+model Subscription {
+  id           String   @id @default(cuid())
+  name         String
+  vendor       String
+  arm          String   // CORE | STUDIO | SHARED
+  monthlyCost  Float
+  currency     String   @default("USD")
+  billingCycle String   @default("MONTHLY") // MONTHLY | YEARLY
+  renewalDate  DateTime
+  seats        Int      @default(1)
+  ownerId      String?
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  owner User? @relation(fields: [ownerId], references: [id])
+}
+
+model LeaveRequest {
+  id           String    @id @default(cuid())
+  userId       String
+  type         String    @default("ANNUAL") // ANNUAL | SICK | UNPAID
+  startDate    DateTime
+  endDate      DateTime
+  days         Int
+  reason       String?
+  status       String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user       User  @relation("LeaveRequester", fields: [userId], references: [id])
+  reviewedBy User? @relation("LeaveReviewer", fields: [reviewedById], references: [id])
+}
+
+model OnboardingTask {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  titleAr   String
+  category  String   // ACCESS | LEGAL | TOOLS | ORIENTATION
+  completed Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model DocumentItem {
+  id           String   @id @default(cuid())
+  title        String
+  titleAr      String
+  category     String   // CORPORATE | LEGAL | NDA | POLICY
+  arm          String   // CORE | STUDIO | SHARED
+  fileRef      String
+  fileName     String?
+  restricted   Boolean  @default(false)
+  uploadedById String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  uploadedBy User @relation(fields: [uploadedById], references: [id])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  titleAr   String
+  body      String
+  href      String   @default("/")
+  category  String   @default("GENERAL") // APPROVAL | RUNWAY_ALERT | PAYROLL | STUDIO
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String
+  action     String
+  entityType String
+  entityId   String
+  summary    String
+  createdAt  DateTime @default(now())
+
+  actor User @relation(fields: [actorId], references: [id])
+}
